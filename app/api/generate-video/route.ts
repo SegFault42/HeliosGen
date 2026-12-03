@@ -162,8 +162,12 @@ export async function POST(req: NextRequest) {
     if (apiInput.soundKey)                                     input[apiInput.soundKey]            = Boolean(sound);
     // Seedance (and similar): first/last frames and reference images are mutually exclusive
     if (apiInput.referenceImagesKey && r2RefImages.length > 0 && !startFrameUrl && !endFrameUrl) input[apiInput.referenceImagesKey]  = r2RefImages;
-    if (apiInput.referenceVideosKey && r2RefVideos.length > 0) input[apiInput.referenceVideosKey]  = r2RefVideos;
-    if (apiInput.referenceAudiosKey && r2RefAudios.length > 0) input[apiInput.referenceAudiosKey]  = r2RefAudios;
+    // Wan 3.0: frames exclude video/audio references too
+    const allowMediaRefs = !(apiInput.framesExcludeReferences && (startFrameUrl || endFrameUrl));
+    if (apiInput.referenceVideosKey && r2RefVideos.length > 0 && allowMediaRefs) input[apiInput.referenceVideosKey]  = r2RefVideos;
+    if (apiInput.referenceAudiosKey && r2RefAudios.length > 0 && allowMediaRefs) input[apiInput.referenceAudiosKey]  = r2RefAudios;
+    const maybeSeed = seed !== undefined && seed !== null && Number(seed) > 0 ? Number(seed) : undefined;
+    if (apiInput.seedKey && maybeSeed !== undefined)           input[apiInput.seedKey]             = maybeSeed;
     if (apiInput.extra)                                        Object.assign(input, apiInput.extra);
 
   } else if (apiInput.useHappyHorse) {

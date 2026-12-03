@@ -507,6 +507,12 @@ export interface VideoModel {
      * - otherwise → apiId (t2v): prompt + aspect_ratio + duration + resolution
      */
     useMinimaxH3?: boolean;
+    /**
+     * Seedance-style models only: when a first/last frame is provided, ALL
+     * reference arrays (images, videos, audio) are dropped — not just images.
+     * Required by Wan 3.0, which rejects frames combined with any reference_*_urls.
+     */
+    framesExcludeReferences?: boolean;
   };
 }
 
@@ -929,6 +935,80 @@ export const VIDEO_MODELS: VideoModel[] = [
       seedKey: "seed",
       useHappyHorse: true,
       promptMaxLength: 5000,
+    },
+  },
+  // ── Alibaba Wan 3.0 ──────────────────────────────────────────────────────────
+  // One endpoint for all modes: text-only, first/last frame, or references
+  // (images/videos/audio, tagged Image1/Video1/Audio1 in the prompt).
+  // Frames and references are mutually exclusive (framesExcludeReferences).
+  {
+    id: "wan-3.0",
+    apiId: "wan/3-0-video",
+    name: "Wan 3.0",
+    provider: "Alibaba",
+    ratios: ["adaptive", "16:9", "4:3", "1:1", "3:4", "9:16"],
+    durations: Array.from({ length: 29 }, (_, i) => i + 2), // 2–30 s
+    defaultDuration: 5,
+    defaultRatio: "adaptive",
+    handles: ["prompt", "startFrame", "endFrame", "resource", "referenceVideo", "audioRef"],
+    sound: true,
+    promptOptional: true,
+    supportsSeeds: true,
+    maxResources: 10,
+    maxReferenceVideos: 5,
+    maxReferenceAudios: 5,
+    resolutions: ["480P", "720P", "1080P"],
+    defaultResolution: "1080P",
+    apiInput: {
+      aspectRatioKey: "aspect_ratio",
+      durationKey: "duration",
+      durationMin: 2,
+      durationMax: 30,
+      resolutionKey: "resolution",
+      soundKey: "audio",
+      seedKey: "seed",
+      firstFrameKey: "first_frame_url",
+      lastFrameKey: "last_frame_url",
+      referenceImagesKey: "reference_image_urls",
+      referenceVideosKey: "reference_video_urls",
+      referenceAudiosKey: "reference_audio_urls",
+      framesExcludeReferences: true,
+      promptMaxLength: 20000,
+    },
+  },
+  {
+    id: "wan-3.0-prime",
+    apiId: "wan/3-0-video-prime",
+    name: "Wan 3.0 Prime",
+    provider: "Alibaba",
+    ratios: ["adaptive", "16:9", "4:3", "1:1", "3:4", "9:16"],
+    durations: Array.from({ length: 29 }, (_, i) => i + 2), // 2–30 s
+    defaultDuration: 5,
+    defaultRatio: "adaptive",
+    handles: ["prompt", "startFrame", "endFrame", "resource", "referenceVideo", "audioRef"],
+    sound: true,
+    promptOptional: true,
+    supportsSeeds: true,
+    maxResources: 10,
+    maxReferenceVideos: 5,
+    maxReferenceAudios: 5,
+    resolutions: ["480P", "720P", "1080P"],
+    defaultResolution: "1080P",
+    apiInput: {
+      aspectRatioKey: "aspect_ratio",
+      durationKey: "duration",
+      durationMin: 2,
+      durationMax: 30,
+      resolutionKey: "resolution",
+      soundKey: "audio",
+      seedKey: "seed",
+      firstFrameKey: "first_frame_url",
+      lastFrameKey: "last_frame_url",
+      referenceImagesKey: "reference_image_urls",
+      referenceVideosKey: "reference_video_urls",
+      referenceAudiosKey: "reference_audio_urls",
+      framesExcludeReferences: true,
+      promptMaxLength: 20000,
     },
   },
   // ── MiniMax ──────────────────────────────────────────────────────────────────

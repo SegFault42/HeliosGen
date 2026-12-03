@@ -535,7 +535,7 @@ export default function VideoGeneratorNode({ id, data, selected }: NodeProps<Vid
   }
 
   // Seedance / MiniMax H3: first/last frames and multimodal references are mutually exclusive scenarios
-  if (cfg.id === "seedance-2-fast" || cfg.id === "minimax-h3") {
+  if (cfg.id === "seedance-2-fast" || cfg.id === "minimax-h3" || cfg.apiInput.framesExcludeReferences) {
     const hasFrame = connectedHandles.has("startFrame") || connectedHandles.has("endFrame");
     const hasRef = connectedHandles.has("resource") || connectedHandles.has("referenceVideo") || connectedHandles.has("audioRef");
     if (hasFrame) {
