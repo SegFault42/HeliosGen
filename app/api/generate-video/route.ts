@@ -128,6 +128,7 @@ export async function POST(req: NextRequest) {
       affirmVideoRights: body.affirmVideoRights === true,
       upscale: flowUpscale(rawResolution, cfg),
       readThis: typeof body.readThis === "boolean" ? body.readThis : undefined,
+      spaceId: typeof body.spaceId === "string" ? body.spaceId : undefined,
     });
     jobStore.set(flowRes.taskId, { status: "pending", type: "video", userId: userId ?? undefined });
     guestDb.insertGeneration({

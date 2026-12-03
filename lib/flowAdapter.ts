@@ -6,6 +6,7 @@ import sharp from "sharp";
 import { MEDIA_DIR } from "@/lib/guest/paths";
 import { mediaPathFor, toMediaUrl } from "@/lib/guest/media";
 import { ensureStorage } from "@/lib/guest/localStorage";
+import { flowProjects } from "@/lib/guest/db";
 import { dlog } from "@/lib/debugLog";
 
 // ponytail: length threshold is a heuristic guess at when Omni Flash chokes on
@@ -25,16 +26,95 @@ export function shouldUseReadThis(model: string, prompt: string, explicit?: bool
   return !hasFrames && isOmniFlash(model) && prompt.trim().length > READ_THIS_MIN_CHARS;
 }
 
-const FLOW_PROJECT_URL_PATTERN = /^https:\/\/flow\.google\.com\/project\/[0-9a-f-]+$/i;
+/** `https://flow.google.com/project/<id>` for any URL inside a Flow project, else null. */
+export function canonicalFlowProject(raw: unknown): string | null {
+  const m = typeof raw === "string"
+    ? /^https:\/\/flow\.google\.com\/project\/([0-9a-f-]{36})(?:[/?#]|$)/i.exec(raw.trim())
+    : null;
+  return m ? `https://flow.google.com/project/${m[1].toLowerCase()}` : null;
+}
 
-export function flowProjectUrl(): string {
-  const url = process.env.FLOW_PROJECT_URL?.trim();
-  if (!url || !FLOW_PROJECT_URL_PATTERN.test(url)) {
-    throw new Error(
-      `FLOW_PROJECT_URL ausente ou inválida (${url ?? "vazia"}). Crie um projeto no Google Flow e cole a URL https://flow.google.com/project/<id> em .env.local.`,
-    );
+/** FLOW_PROJECT_URL from .env.local: optional, the project for jobs that come from no
+ *  workspace (gallery, API). Set but malformed is a mistake worth stopping on. */
+export function flowProjectUrl(): string | null {
+  const raw = process.env.FLOW_PROJECT_URL?.trim();
+  if (!raw) return null;
+  const url = canonicalFlowProject(raw);
+  if (!url) {
+    throw new Error(`FLOW_PROJECT_URL inválida (${raw}). Use https://flow.google.com/project/<id> ou apague a linha.`);
   }
   return url;
+}
+
+export interface FlowProjectStore {
+  get(key: string): string | null;
+  set(key: string, url: string): void;
+  delete(key: string): void;
+}
+
+/** Jobs with no workspace (gallery, API) share this project when FLOW_PROJECT_URL is unset. */
+const NO_WORKSPACE_KEY = "gallery";
+const SPACE_ID = /^[A-Za-z0-9_-]{1,100}$/;
+const INFLIGHT_KEY = Symbol.for("heliosgen.flow-project-inflight");
+
+/**
+ * The Flow project a job runs in: one per workspace, created on that workspace's
+ * first Flow job and reused after. `key` is null for the env project, which is
+ * never replaced. Parallel first jobs of one workspace wait for the same project.
+ */
+export async function resolveFlowProject(
+  spaceId: string | undefined,
+  accountId: string,
+  store: FlowProjectStore,
+  create: () => Promise<string>,
+): Promise<{ key: string | null; url: string }> {
+  const workspace = spaceId && SPACE_ID.test(spaceId) ? spaceId : null;
+  if (!workspace) {
+    const env = flowProjectUrl();
+    if (env) return { key: null, url: env };
+  }
+  // Per account too: a project belongs to the account that made it, and another account
+  // opening it gets "project_unavailable", which would otherwise replace the mapping.
+  const key = `${accountId}:${workspace ?? NO_WORKSPACE_KEY}`;
+  const saved = canonicalFlowProject(store.get(key));
+  if (saved) return { key, url: saved };
+  // On globalThis: Next bundles each route on its own, and both routes submit Flow jobs.
+  const g = globalThis as typeof globalThis & { [INFLIGHT_KEY]?: Map<string, Promise<string>> };
+  const inflight = (g[INFLIGHT_KEY] ??= new Map());
+  let pending = inflight.get(key);
+  if (!pending) {
+    pending = create()
+      .then((raw) => {
+        const url = canonicalFlowProject(raw);
+        if (!url) throw new Error(`Flow opened something that is not a project: ${raw}`);
+        store.set(key, url);
+        return url;
+      })
+      .finally(() => inflight.delete(key));
+    inflight.set(key, pending);
+  }
+  return { key, url: await pending };
+}
+
+/** flow.generate in the job's project. A saved project that was deleted in Flow is
+ *  replaced by a new one, once. */
+export async function generateInProject(
+  engine: Pick<FlowEngine["flow"], "generate" | "createProject">,
+  spaceId: string | undefined,
+  opts: Record<string, unknown> & { accountId: string },
+  store: FlowProjectStore = flowProjects,
+): Promise<FlowJob> {
+  const create = () => engine.createProject(opts.accountId);
+  const first = await resolveFlowProject(spaceId, opts.accountId, store, create);
+  try {
+    return await engine.generate({ ...opts, flowProjectUrl: first.url });
+  } catch (error) {
+    if (!first.key || (error as { code?: string } | null)?.code !== "project_unavailable") throw error;
+    // Another job of this workspace may have replaced it already: drop only the dead one.
+    if (canonicalFlowProject(store.get(first.key)) === first.url) store.delete(first.key);
+    const next = await resolveFlowProject(spaceId, opts.accountId, store, create);
+    return await engine.generate({ ...opts, flowProjectUrl: next.url });
+  }
 }
 
 function escapePangoMarkup(text: string): string {
@@ -123,6 +203,7 @@ interface FlowEngine {
     refreshJob(jobId: string, timeoutSeconds: number): Promise<FlowJob>;
     downloadJob(jobId: string): Promise<unknown>;
     getCredits(accountId?: string): Promise<unknown>;
+    createProject(accountId?: string): Promise<string>;
   };
 }
 const ENGINE_KEY = Symbol.for("heliosgen.flow-engine");
@@ -170,6 +251,8 @@ export interface SubmitFlowVideoParams {
   accountId?: string;
   /** Force (true) or disable (false) the "read this" screenshot bypass. See shouldUseReadThis. */
   readThis?: boolean;
+  /** Workspace the job comes from: each workspace has its own Flow project. */
+  spaceId?: string;
 }
 
 /** Flow's agent reads the first attachment as the clip to edit, so the source video
@@ -187,6 +270,8 @@ export interface SubmitFlowImageParams {
   referenceImages?: string[];
   outputs?: number;
   accountId?: string;
+  /** Workspace the job comes from: each workspace has its own Flow project. */
+  spaceId?: string;
 }
 
 /** Local file for a `/generated/...` URL, or null. Everything resolved here is
@@ -267,7 +352,7 @@ export async function submitFlowVideo(params: SubmitFlowVideoParams) {
 
   dlog(`[Flow] Submitting video: model=${model}, aspect=${aspectRatio}, refs=${referenceFiles.length}`);
 
-  const job = await flow.generate({
+  const job = await generateInProject(flow, params.spaceId, {
     accountId,
     mediaType: "video",
     prompt,
@@ -281,7 +366,6 @@ export async function submitFlowVideo(params: SubmitFlowVideoParams) {
     outputDirectory,
     download: true,
     timeoutSeconds: 600,
-    flowProjectUrl: flowProjectUrl(),
   });
 
   return {
@@ -318,7 +402,7 @@ export async function submitFlowImage(params: SubmitFlowImageParams) {
 
   dlog(`[Flow] Submitting image: model=${model}, aspect=${aspectRatio}, refs=${referenceFiles.length}`);
 
-  const job = await flow.generate({
+  const job = await generateInProject(flow, params.spaceId, {
     accountId,
     mediaType: "image",
     prompt: stripKieImageTags(params.prompt),
@@ -330,7 +414,6 @@ export async function submitFlowImage(params: SubmitFlowImageParams) {
     outputDirectory,
     download: true,
     timeoutSeconds: 300,
-    flowProjectUrl: flowProjectUrl(),
   });
 
   return {

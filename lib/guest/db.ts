@@ -239,6 +239,13 @@ function deleteSetting(key: string): void {
   db().prepare("DELETE FROM settings WHERE key = ?").run(key);
 }
 
+/** The Google Flow project each workspace generates in (lib/flowAdapter resolveFlowProject). */
+export const flowProjects = {
+  get: (key: string) => getSetting(`flow_project:${key}`),
+  set: (key: string, url: string) => setSetting(`flow_project:${key}`, url),
+  delete: (key: string) => deleteSetting(`flow_project:${key}`),
+};
+
 export function getKieApiToken(): string | null {
   const dbToken = getSetting("kie_api_token");
   if (dbToken) return dbToken;

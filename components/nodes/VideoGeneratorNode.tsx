@@ -782,6 +782,9 @@ function VideoGeneratorNode({ id, data, selected }: NodeProps<VideoGeneratorNode
   // ── Generate ──────────────────────────────────────────────────────────────
   const generate = useCallback(async () => {
     const accessToken = "guest";
+    // At click time: trimming and frame extraction below await, and a workspace switch
+    // meanwhile must not move the job to the other workspace's Flow project.
+    const spaceId = useWorkflowStore.getState().activeSpaceId;
 
     const upstream = resolveInputs(id, useWorkflowStore.getState().nodes as Node<NodeData>[], edges);
     const maxRes = cfg.maxResources ?? 3;
@@ -1016,6 +1019,7 @@ function VideoGeneratorNode({ id, data, selected }: NodeProps<VideoGeneratorNode
       endFrameUrl: finalEndFrameUrl,
       referenceImageUrls: veoMode === "references" ? orderedResources.map(r => r.url).slice(0, 3) : undefined,
     } : buildVideoPayload(data, { ...upstream, startFrameUrl: finalStartFrameUrl, endFrameUrl: finalEndFrameUrl, videoRefUrl: finalVideoRefUrl });
+    payload.spaceId = spaceId;
 
     if (debugMode) {
       // Simulate a 5-second generation and log payload to backend console

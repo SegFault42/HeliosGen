@@ -47,7 +47,7 @@ export function createRunner(store: ReturnType<typeof createRuntimeStore>, trans
           } const edges = p.snapshot.edges as never[];
           const node = nodes.find(n => n.id === step.nodeId); if (!node) throw new Error("node_not_found");
           const inputs = resolveNodeInputs(step.nodeId,nodes,edges); const payload = step.kind === "image" ? buildImagePayload(node.data,inputs,step.provider === "codex" ? "codex" : "kie") : buildVideoPayload(node.data,inputs);
-          const submitted = await transport.submit(step,payload); store.updateStep(fresh.runId,step.nodeId,{state:"pending",taskId:submitted.taskId});
+          const submitted = await transport.submit(step,{...payload, spaceId: fresh.spaceId}); store.updateStep(fresh.runId,step.nodeId,{state:"pending",taskId:submitted.taskId});
         } catch (e) { store.updateStep(fresh.runId,step.nodeId,{state:"reconciliation_required",error:e instanceof Error?e.message:String(e)}); }
       }
       const end = store.getRun(run.runId); if (end) { if (end.steps.some(s=>s.state==="reconciliation_required")) end.state="reconciliation_required"; else if (end.steps.every(s=>s.state==="done")) { end.state="succeeded"; end.outputs=end.steps.flatMap(s=>s.outputs); } else if (end.steps.some(s=>s.state==="error")) end.state="failed"; else end.state="running"; end.updatedAt=now.toISOString(); store.saveRun(end); }

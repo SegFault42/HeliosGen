@@ -272,6 +272,7 @@ export async function POST(req: NextRequest) {
     azureCustomHeight,
     codexProvider,
     debugOnly,
+    spaceId,
   } = (await req.json()) as {
     model?:              string;
     prompt?:             string;
@@ -286,6 +287,7 @@ export async function POST(req: NextRequest) {
     azureCustomHeight?:  number;
     codexProvider?:      boolean;    // route through the server's local codex-imagegen CLI
     debugOnly?:          boolean;
+    spaceId?:           unknown;    // workspace the job comes from (own Flow project)
   };
 
   // Drop empty/non-string entries so `[""]` is neither resolved nor counted as a mirror failure.
@@ -328,6 +330,7 @@ export async function POST(req: NextRequest) {
         modelName: cfg.apiInput.flowModel || "Nano Banana 2",
         aspectRatio,
         referenceImages: r2ImageUrls.length > 0 ? r2ImageUrls : (imageUrls as string[]),
+        spaceId: typeof spaceId === "string" ? spaceId : undefined,
       });
       jobStore.set(flowRes.taskId, { status: "pending", type: "image", userId: currentUserId ?? undefined });
       guestDb.insertGeneration({

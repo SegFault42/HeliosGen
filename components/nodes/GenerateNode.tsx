@@ -490,6 +490,9 @@ function GenerateNode({ id, data, selected }: NodeProps<GenerateNodeType>) {
   const generate = useCallback(async () => {
     requestNotificationPermission();
     const accessToken = "guest";
+    // At click time: frame extraction below awaits, and a workspace switch meanwhile
+    // must not move the job to the other workspace's Flow project.
+    const spaceId = useWorkflowStore.getState().activeSpaceId;
 
     // Extract frames from VideoInputNodes on the image handle that lack a capturedFrameUrl.
     // Uses trimEnd if set (end frame), otherwise trimStart ?? 0 (start / first frame).
@@ -569,14 +572,17 @@ function GenerateNode({ id, data, selected }: NodeProps<GenerateNodeType>) {
       catch { return false; }
     })();
 
-    const payload = isAzure ? {
-      model, prompt: resolvedPrompt, imageUrls: orderedUrls, aspectRatio, quality,
-        azureBaseUrl, azureDeployment, azureQuality, azureResolution,
-        ...(aspectRatio === "custom" ? {
-          azureCustomWidth: data.azureCustomWidth as number | undefined,
-          azureCustomHeight: data.azureCustomHeight as number | undefined,
-        } : {}),
-    } : buildImagePayload(data, upstream, isCodex ? "codex" : "kie");
+    const payload = {
+      ...(isAzure ? {
+        model, prompt: resolvedPrompt, imageUrls: orderedUrls, aspectRatio, quality,
+          azureBaseUrl, azureDeployment, azureQuality, azureResolution,
+          ...(aspectRatio === "custom" ? {
+            azureCustomWidth: data.azureCustomWidth as number | undefined,
+            azureCustomHeight: data.azureCustomHeight as number | undefined,
+          } : {}),
+      } : buildImagePayload(data, upstream, isCodex ? "codex" : "kie")),
+      spaceId,
+    };
 
     if (!resolvedPrompt.trim()) {
       updateNodeData(id, { hasError: true });
